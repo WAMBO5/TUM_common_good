@@ -26,6 +26,9 @@ SSO_START = (
     f"&target={quote(BASE_URL + '/auth/shibboleth/index.php', safe='')}"
 )
 MAX_STEPS = 10
+# The only host the password is ever sent to. Anything else aborts the login, so a
+# changed MOODLE_BASE_URL or an unexpected redirect can never receive the password.
+IDP_HOST = "login.tum.de"
 
 
 @dataclass
@@ -63,6 +66,12 @@ def _page_message(soup: BeautifulSoup) -> str:
     return soup.title.get_text(strip=True) if soup.title else ""
 
 
+def _require_host(url: str, host: str) -> None:
+    u = httpx.URL(url)
+    if u.scheme != "https" or u.host != host:
+        raise LoginFailed(f"Refusing to send login data to {u.scheme}://{u.host} (expected https://{host}).")
+
+
 async def sso_login(http: httpx.AsyncClient, username: str, password: str) -> None:
     """Run the SSO flow on `http`; on success its cookie jar holds a MoodleSession."""
     r = await http.get(SSO_START)
@@ -72,6 +81,7 @@ async def sso_login(http: httpx.AsyncClient, username: str, password: str) -> No
 
         # Final hop: IdP hands the SAML assertion back to Moodle.
         if saml := next((f for f in forms if "SAMLResponse" in f.fields), None):
+            _require_host(saml.action, MOODLE_HOST)
             r = await http.post(saml.action, data=saml.fields)
             continue
 
@@ -84,6 +94,7 @@ async def sso_login(http: httpx.AsyncClient, username: str, password: str) -> No
             if sent_credentials:
                 msg = _page_message(soup) or "username or password rejected"
                 raise LoginFailed(f"TUM login failed: {msg}")
+            _require_host(login.action, IDP_HOST)
             sent_credentials = True
             data = {**login.fields, "j_username": username, "j_password": password,
                     "_eventId_proceed": ""}
