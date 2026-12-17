@@ -1,0 +1,18 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets: never commit these
+.env
+.env.*
+*cookie*
+!**/src/**/*cookie*.py
